@@ -28,10 +28,10 @@ void init_config(){
     oled.SDA_PIN = PIN_SDA;
     oled.SCL_PIN = PIN_SCL;
 
-    oled.ctlrType = CTRL_SSD1306; //CTR_SH1106 si usamos la otra
+    oled.ctlrType = CTRL_SH1106; // CTRL_SSD1306 si usamos la otra
     oled.i2c_address = OLED_ADDR;
     oled.height = H_64;
-    oled.width = W_128;      
+    oled.width = W_132; //W = 128 
 
     oledI2cConfig(&oled);
 

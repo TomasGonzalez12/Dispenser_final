@@ -109,6 +109,13 @@ bool balanza_tarar(void)
         estable = promediar(BALANZA_TARA_VENTANAS, BALANZA_TARA_DISPERSION_CTAS, &prom);
     } while (!estable && !time_reached(limite));
 
+    // Permite distinguir "fuera de rango" de "inestable" (balanza_ok())
+    s_ok = (prom > BALANZA_CUENTAS_MIN) && (prom < BALANZA_CUENTAS_MAX);
+
+    if (!(estable && s_ok)) {
+        return false;               // tara fallida: se CONSERVA la tara anterior
+    }
+
     s_tara_cuentas  = prom;
     s_cuentas       = prom;
     s_gramos        = 0.0f;
@@ -117,9 +124,7 @@ bool balanza_tarar(void)
     s_dispensando   = false;
     s_objetivo_ok   = false;
     s_conf          = 0;
-    s_ok = (prom > BALANZA_CUENTAS_MIN) && (prom < BALANZA_CUENTAS_MAX);
-
-    return estable & s_ok;
+    return true;
 }
 
 

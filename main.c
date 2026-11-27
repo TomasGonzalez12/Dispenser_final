@@ -10,12 +10,15 @@
 /* =====================================================================
  *  DISPENSER PARA MASCOTAS - MÁQUINA DE ESTADOS
  *
- *  ST_TARA         pide tarar (botón TARAR) con el plato vacío
+ *  ST_INICIO       cero automático al encender (sin pedir nada al usuario)
  *  ST_SELECCION    elige el peso objetivo (SUBIR / BAJAR / SELECCION)
  *  ST_ESPERA       PUERTA_CERRADA: espera a la mascota (HC-SR04)
  *  ST_DISPENSANDO  PUERTA_ABIERTA: hasta que la balanza llega al objetivo
  *  ST_BLOQUEO      PUERTA_BLOQUEO: se ignoran sensor y balanza (TIEMPO_BLOQUEO_MS)
  *  ST_ERROR        señal de la balanza fuera de rango (puerta cerrada)
+ *
+ *  Botón TARAR: en cualquier estado (menos INICIO y DISPENSANDO) toma lo que
+ *  haya sobre la balanza como nuevo cero, sin reiniciar.
  * ===================================================================== */
 
 #define TIEMPO_MAX_DISPENSADO_MS  (30000UL)   // seguridad: cierra aunque no llegue al peso
@@ -23,7 +26,7 @@
 #define MENSAJE_MS                (800)
 
 typedef enum {
-    ST_TARA,
+    ST_INICIO,
     ST_SELECCION,
     ST_ESPERA,
     ST_DISPENSANDO,
@@ -32,14 +35,15 @@ typedef enum {
 } estado_t;
 
 static const char *const NOMBRE_ESTADO[] = {
-    "TARA", "SELECCION", "ESPERA (PUERTA_CERRADA)",
+    "INICIO (CERO AUTOMATICO)", "SELECCION", "ESPERA (PUERTA_CERRADA)",
     "DISPENSANDO (PUERTA_ABIERTA)", "BLOQUEO (PUERTA_BLOQUEO)", "ERROR"
 };
 
-static estado_t estado    = ST_TARA;
+static estado_t estado    = ST_INICIO;
 static uint32_t t_estado  = 0;                 // ms en que se entró al estado
 static int      objetivo_g = OBJETIVO_INICIAL_G;
 static bool     redibujar = true;
+static int      dist_activacion_mm = -1;       // distancia en la última activación (-1 = ninguna)
 
 /* ---------------------------------------------------------------------
  *  Auxiliares
@@ -74,7 +78,7 @@ static void entrar_estado(estado_t nuevo)
     printf("[ESTADO] %s\n", NOMBRE_ESTADO[nuevo]);
 
     switch (nuevo) {
-    case ST_TARA:
+    case ST_INICIO:
     case ST_SELECCION:
         limpiar_botones();
         break;
@@ -111,14 +115,6 @@ static void txt_grande(uint8_t x, uint8_t y, const char *s)
     oledDraw_string(&oled, x, y, s, DOUBLE_SIZE, WHITE);
 }
 
-static void dibujar_tara(void)
-{
-    oledClear(&oled, BLACK);
-    txt(0, 0,  "TARA DE LA BALANZA");
-    txt(0, 16, "Deje el plato vacio");
-    txt(0, 32, "y presione TARAR");
-}
-
 static void dibujar_seleccion(void)
 {
     char linea[16];
@@ -131,9 +127,10 @@ static void dibujar_seleccion(void)
     txt(0, 52, "SELECCION: aceptar");
 }
 
-static void dibujar_principal(int peso, int seg_bloqueo)
+static void dibujar_principal(int peso, int seg_bloqueo, int dist_mm)
 {
     char linea[24];
+    char d[8];
     const char *puerta;
 
     switch (estado) {
@@ -147,6 +144,16 @@ static void dibujar_principal(int peso, int seg_bloqueo)
     txt(0, 14, "PESO ACTUAL:");
     snprintf(linea, sizeof(linea), "%d g", peso);
     txt_grande(0, 26, linea);
+
+    // Distancia actual del HC-SR04 y la de la última activación de la puerta
+    if (dist_mm < 0) snprintf(d, sizeof(d), "---");
+    else             snprintf(d, sizeof(d), "%d", dist_mm);
+    if (dist_activacion_mm < 0) {
+        snprintf(linea, sizeof(linea), "Dist: %s mm", d);
+    } else {
+        snprintf(linea, sizeof(linea), "Dist:%s Act:%d mm", d, dist_activacion_mm);
+    }
+    txt(0, 43, linea);
 
     if (estado == ST_BLOQUEO) {
         snprintf(linea, sizeof(linea), "Obj:%dg  Libre: %ds", objetivo_g, seg_bloqueo);
@@ -167,26 +174,34 @@ static void dibujar_error(void)
 
 static void actualizar_pantalla(uint32_t ahora)
 {
+    if (estado == ST_INICIO) return;    // en INICIO dibuja tarar_con_mensaje()
+
     static uint32_t t_ultimo   = 0;
     static int      ult_estado = -1;
     static int      ult_peso   = 0;
     static int      ult_seg    = -1;
+    static int      ult_dist_cm = -2;
 
     bool principal = (estado == ST_ESPERA || estado == ST_DISPENSANDO || estado == ST_BLOQUEO);
     int  peso = principal ? balanza_peso_pantalla_g() : 0;
     int  seg  = (estado == ST_BLOQUEO) ? segundos_bloqueo_restantes(ahora) : -1;
+    int  dist_mm = -1;
+    if (principal) {
+        uint32_t d = hcsr04_distancia_mm();
+        dist_mm = (d == DISTANCIA_LEJOS) ? -1 : (int)d;
+    }
+    int  dist_cm = (dist_mm < 0) ? -1 : dist_mm / 10;
 
     bool urgente = redibujar || ((int)estado != ult_estado);
-    bool cambio  = urgente || (peso != ult_peso) || (seg != ult_seg);
+    bool cambio  = urgente || (peso != ult_peso) || (seg != ult_seg) || (dist_cm != ult_dist_cm);
 
     if (!cambio) return;
     if (!urgente && (ahora - t_ultimo) < PERIODO_PANTALLA_MS) return;
 
     switch (estado) {
-    case ST_TARA:      dibujar_tara();                  break;
     case ST_SELECCION: dibujar_seleccion();             break;
     case ST_ERROR:     dibujar_error();                 break;
-    default:           dibujar_principal(peso, seg);    break;
+    default:           dibujar_principal(peso, seg, dist_mm);  break;
     }
     oledDisplay(&oled);
 
@@ -194,26 +209,34 @@ static void actualizar_pantalla(uint32_t ahora)
     ult_estado = (int)estado;
     ult_peso   = peso;
     ult_seg    = seg;
+    ult_dist_cm = dist_cm;
     redibujar  = false;
 }
 
 /* ---------------------------------------------------------------------
- *  Tara con mensajes en pantalla (bloqueante ~1 s: solo con puerta cerrada)
+ *  Tara / cero con mensajes en pantalla (bloqueante ~4 s)
+ *  es_inicio = true: cero automático al encender
  * ------------------------------------------------------------------- */
-static bool tarar_con_mensaje(void)
+static bool tarar_con_mensaje(bool es_inicio)
 {
     oledClear(&oled, BLACK);
-    txt(0, 0, "Tarando...");
+    txt(0, 0,  es_inicio ? "Iniciando balanza..." : "Tarando...");
     oledDisplay(&oled);
+    sleep_ms(2000);                 // dejar que se asiente la mecánica
 
     bool ok = balanza_tarar();
-    printf("Tara %s\n", ok ? "OK" : "FALLIDA");
+    printf("%s %s\n", es_inicio ? "Cero inicial" : "Tara", ok ? "OK" : "FALLIDA");
 
     oledClear(&oled, BLACK);
-    txt(0, 0,  ok ? "TARA OK" : "TARA FALLIDA");
+    txt(0, 0, ok ? (es_inicio ? "BALANZA LISTA" : "TARA OK") : "TARA FALLIDA");
     if (!ok) {
-        txt(0, 16, "Senal inestable.");
-        txt(0, 26, "Reintente.");
+        txt(0, 16, balanza_ok() ? "Senal inestable." : "Senal fuera de rango");
+        if (es_inicio) {
+            txt(0, 26, "Reintentando...");
+        } else {
+            txt(0, 26, "Se conserva la tara");
+            txt(0, 36, "anterior.");
+        }
     }
     oledDisplay(&oled);
     sleep_ms(MENSAJE_MS);
@@ -228,23 +251,32 @@ static bool tarar_con_mensaje(void)
 int main(void)
 {
     init_config();                  // stdio, OLED, balanza (solo init), servo, botones, HC-SR04
-    entrar_estado(ST_TARA);
+    entrar_estado(ST_INICIO);
 
     while (true) {
         balanza_actualizar();       // no bloquea: una muestra nueva cada 20 ms
         hcsr04_actualizar();        // no bloquea: dispara y mide por interrupción
+
+        /* ---- Botón TARAR: en cualquier estado, la carga actual pasa a ser el nuevo cero ---- */
+        if (pulsador_presionado(&puls_tarar)) {
+            if (estado == ST_INICIO || estado == ST_DISPENSANDO) {
+                // Ignorada: con la puerta abierta tarar bloquearía el lazo ~4 s (la comida seguiría
+                // cayendo sin control) y movería el cero en pleno dispensado.
+            } else {
+                tarar_con_mensaje(false);
+                hcsr04_objeto_detectado();      // descarta lo que haya detectado mientras tanto
+                redibujar = true;
+            }
+        }
+
         uint32_t ahora = ahora_ms();
 
         switch (estado) {
 
-        /* ---- Tara inicial ---- */
-        case ST_TARA:
-            if (pulsador_presionado(&puls_tarar)) {
-                if (tarar_con_mensaje()) {
-                    entrar_estado(ST_SELECCION);
-                } else {
-                    redibujar = true;       // reintentar
-                }
+        /* ---- Cero automático al encender (reintenta hasta lograrlo) ---- */
+        case ST_INICIO:
+            if (tarar_con_mensaje(true)) {
+                entrar_estado(ST_SELECCION);
             }
             break;
 
@@ -273,6 +305,8 @@ int main(void)
             } else if (hcsr04_objeto_detectado()) {
                 // Solo libera comida si la balanza marca por debajo del objetivo
                 if (balanza_necesita_alimento((float)objetivo_g)) {
+                    uint32_t d = hcsr04_distancia_mm();
+                    dist_activacion_mm = (d == DISTANCIA_LEJOS) ? -1 : (int)d;
                     printf("Mascota detectada (%u mm): peso %.1f g < objetivo %d g -> abre\n",
                            (unsigned)hcsr04_distancia_mm(), balanza_peso_g(), objetivo_g);
                     entrar_estado(ST_DISPENSANDO);

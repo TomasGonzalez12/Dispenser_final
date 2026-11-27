@@ -18,7 +18,7 @@
 
 // Gramos por voltio a la salida del AD623.
 // Es un valor inicial: recalibrar con balanza_calibrar() y pegar acá el resultado.
-#define BALANZA_FACTOR_G_POR_V       (5000.0f)
+#define BALANZA_FACTOR_G_POR_V       (2890.034f) //660 - 1318
 
 /* ---------- Muestreo ----------
  * Un timer toma una muestra cada 250 us y publica el promedio de 80 muestras
@@ -65,7 +65,8 @@
 void  balanza_init(void);
 
 // Tara con el plato vacío. Bloqueante (~1 s, máx. BALANZA_TARA_TIMEOUT_MS).
-// Devuelve false si la señal no se estabilizó (igual queda tarada con lo último medido).
+// Devuelve false si la señal no se estabilizó o está fuera de rango; en ese caso
+// se CONSERVA la tara anterior (balanza_ok() indica si fue por rango).
 bool  balanza_tarar(void);
 
 // Llamar en cada vuelta del bucle principal. No bloquea.
