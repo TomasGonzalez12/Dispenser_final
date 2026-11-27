@@ -24,6 +24,7 @@ static float    s_gramos;
 static int      s_peso_pantalla;
 static uint16_t s_estable_cnt;
 static bool     s_ok;
+static uint16_t s_azt_cnt;          // ventanas seguidas quieta cerca del cero
 
 // Dispensado
 static bool     s_dispensando;
@@ -121,6 +122,7 @@ bool balanza_tarar(void)
     s_gramos        = 0.0f;
     s_peso_pantalla = 0;
     s_estable_cnt   = 0;
+    s_azt_cnt       = 0;
     s_dispensando   = false;
     s_objetivo_ok   = false;
     s_conf          = 0;
@@ -149,12 +151,29 @@ bool balanza_actualizar(void)
                                                           : BALANZA_ALFA_LENTO;
     s_gramos += alfa * error;
 
-    // 5) Valor para pantalla: zona muerta y histéresis (no afectan al filtro)
-    int redondeado = (int)roundf(s_gramos);
-    if (fabsf(s_gramos) < BALANZA_ZONA_MUERTA_G) {
+    // 4) Seguimiento de cero: con (casi) nada sobre la balanza y quieta, absorbe la deriva lenta
+#if BALANZA_AZT_ACTIVO
+    float desv = s_cuentas - s_tara_cuentas;                 // desviación del cero, en cuentas
+    if (s_ok && !s_dispensando && fabsf(desv) <= BALANZA_ZONA_MUERTA_CTAS) {
+        if (s_azt_cnt < BALANZA_AZT_VENTANAS) {
+            s_azt_cnt++;
+        } else {
+            s_tara_cuentas += desv * BALANZA_AZT_PASO;
+        }
+    } else {
+        s_azt_cnt = 0;
+    }
+#endif
+
+    // 5) Valor para pantalla: zona muerta e histéresis en CUENTAS (sirve para cualquier celda)
+    const float g_por_cuenta = cuentas_a_voltios(1.0f) * BALANZA_FACTOR_G_POR_V;    // ≈2,4 g
+    const float zona_g       = BALANZA_ZONA_MUERTA_CTAS * g_por_cuenta;             // ≈7 g
+    const float hist_g       = BALANZA_HISTERESIS_PANT_CTAS * g_por_cuenta;         // ≈3,6 g
+
+    if (fabsf(s_gramos) < zona_g) {
         s_peso_pantalla = 0;
-    } else if (abs(redondeado - s_peso_pantalla) >= BALANZA_HISTERESIS_PANT_G) {
-        s_peso_pantalla = redondeado;
+    } else if (fabsf(s_gramos - (float)s_peso_pantalla) >= hist_g) {
+        s_peso_pantalla = (int)roundf(s_gramos);
     }
 
     // 6) Objetivo alcanzado: varias ventanas seguidas sobre el umbral

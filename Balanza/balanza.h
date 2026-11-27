@@ -18,7 +18,7 @@
 
 // Gramos por voltio a la salida del AD623.
 // Es un valor inicial: recalibrar con balanza_calibrar() y pegar acá el resultado.
-#define BALANZA_FACTOR_G_POR_V       (2890.034f) //660 - 1318
+#define BALANZA_FACTOR_G_POR_V       (2823.34f) //660 - 1318  2890.034
 
 /* ---------- Muestreo ----------
  * Un timer toma una muestra cada 250 us y publica el promedio de 80 muestras
@@ -33,8 +33,13 @@
 #define BALANZA_UMBRAL_RAPIDO_G      (8.0f)    // error a partir del cual usa alfa rápido
 
 /* ---------- Valor para mostrar en pantalla ---------- */
-#define BALANZA_ZONA_MUERTA_G        (2.0f)    // |peso| menor a esto se muestra 0
-#define BALANZA_HISTERESIS_PANT_G    (2)       // cambio mínimo para refrescar el valor
+#define BALANZA_ZONA_MUERTA_CTAS     (3.0f)    // ±3 cuentas alrededor del cero se muestran como 0
+#define BALANZA_HISTERESIS_PANT_CTAS (1.5f)    // cambio mínimo (en cuentas) para refrescar el valor
+
+/* ---------- Seguimiento automático de cero (corrige derivas chicas con la balanza vacía) ---------- */
+#define BALANZA_AZT_ACTIVO           (1)       // 0 = desactivado
+#define BALANZA_AZT_VENTANAS         (150)     // 150 x 20 ms = 3 s quieta cerca del cero antes de corregir
+#define BALANZA_AZT_PASO             (0.01f)   // fracción de la desviación que corrige por ventana
 
 
 /* ---------- Tara y calibración ---------- */
