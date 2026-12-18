@@ -5,12 +5,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-/* =====================================================================
- *  BALANZA: celda de carga 2 kg + AD623 (G ~ 304, Ref = 1,25 V) -> ADC0
- *
- *  Todo el procesamiento de la señal vive en balanza.c. El resto del
- *  proyecto solo usa las funciones de la sección "API".
- * ===================================================================== */
 
 /* ---------- Conversión ADC / calibración ---------- */
 #define BALANZA_VREF_V               (3.3f)
@@ -62,9 +56,7 @@
 #define OBJETIVO_PASO_G           (50)
 #define OBJETIVO_INICIAL_G        (200)
 
-/* =====================================================================
- *  API
- * ===================================================================== */
+
 
 // Inicializa el ADC (GPIO26) y arranca el muestreo por timer.
 void  balanza_init(void);

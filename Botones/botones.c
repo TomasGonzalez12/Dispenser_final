@@ -58,7 +58,7 @@ void puls_callback(uint gpio, uint32_t event_mask)
         return; // Si fue otro pin, ignoramos
     }
 
-    // Desactivamos temporalmente la interrupción de este pin para evitar rebotes múltiples
+    // Desactivacion temporal de la interrupción de este pin para evitar rebotes múltiples
     gpio_set_irq_enabled(gpio, GPIO_IRQ_EDGE_FALL, false);
 
     // Lanzamos la alarma pasando el objeto del botón como user_data
