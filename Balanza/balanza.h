@@ -18,7 +18,7 @@
 
 // Gramos por voltio a la salida del AD623.
 // Es un valor inicial: recalibrar con balanza_calibrar() y pegar acá el resultado.
-#define BALANZA_FACTOR_G_POR_V       (2888.78f) //660 - 1318  2890.034
+#define BALANZA_FACTOR_G_POR_V       (2888.78f) //660 - 1318
 
 /* ---------- Muestreo ----------
  * Un timer toma una muestra cada 250 us y publica el promedio de 80 muestras
